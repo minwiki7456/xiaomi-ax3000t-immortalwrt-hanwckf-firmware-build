@@ -22,6 +22,8 @@
   - `luci-app-upnp`（UPnP）
   - `luci-app-turboacc-mtk`（MTK 硬件加速）
   - `luci-app-eqos-mtk`（MTK 限速）
+  - `luci-app-ttyd`（TTYD 网页终端）
+  - `luci-app-autoreboot`（定时重启）
   - `zram-swap`（压缩内存）
   - 自动精简 AX3000T 无 USB 接口用不到的 ATA/SCSI/VFAT 存储驱动
 
