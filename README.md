@@ -1,28 +1,36 @@
 # xiaomi-ax3000t-immortalwrt-hanwckf-firmware-build
 
-## Project Overview  
+本项目通过 GitHub Actions 为 **小米 AX3000T V1（联发科 MT7981 + MT7531AE）** 自动构建闭源无线驱动 ImmortalWrt 固件及多布局不死 U-Boot。
 
-This project utilizes GitHub Actions to compile [Hanwckf's ImmortalWrt](https://github.com/hanwckf/immortalwrt-mt798x) firmware and the corresponding [U-Boot](https://github.com/hanwckf/bl-mt798x). 
-It is primarily configured for building the Xiaomi AX3000T router firmware, providing a convenient firmware building process.  
+## 支持的两套闭源驱动源码
 
-本项目利用 GitHub Actions 编译 [Hanwckf's ImmortalWrt](https://github.com/hanwckf/immortalwrt-mt798x) 固件及相应的 [U-Boot](https://github.com/hanwckf/bl-mt798x)。 
-其主要配置用于构建小米 AX3000T 路由器固件，提供便捷的固件构建过程。
+在 **Actions → Build ImmortalWrt Firmware → Run workflow** 中可按需选择 `source`：
 
-## Default Configuration  
+| 选项 | 上游源码仓库与分支 | 特点 |
+| :--- | :--- | :--- |
+| **`padavanonly-24.10`**（默认） | `padavanonly/immortalwrt-mt798x-6.6` (`openwrt-24.10-6.6`) | OpenWrt 24.10 + Linux 6.6 内核，保留 MTK 闭源驱动与硬件加速，较新且兼容性好 |
+| **`hanwckf-21.02`** | `hanwckf/immortalwrt-mt798x` (`openwrt-21.02`) | OpenWrt 21.02 + Linux 5.4 内核，H大原版，极致轻量稳定养老 |
+| **`both`** | 同时并行构建以上两套固件 | 一次触发同时产出两套 Release |
 
-- **Default LAN IP**: `192.168.31.1`  
+## 默认配置说明
 
-- **默认 LAN IP**: `192.168.31.1`  
+- **目标设备**：小米 AX3000T V1（自动基于上游最新 `defconfig/mt7981-ax3000.config` 动态生成，仅保留 V1 机型，避免误刷 AN8855）
+- **默认后台地址**：`http://192.168.6.1`（用户名 `root`，默认密码为空）
+- **DHCP 地址池**：OpenWrt 标准范围（`.100 ~ .249`）
+- **预装精简插件**（见 `extra.config`）：
+  - `luci-theme-argon`（Argon 主题）
+  - `luci-app-upnp`（UPnP）
+  - `luci-app-turboacc-mtk`（MTK 硬件加速）
+  - `luci-app-eqos-mtk`（MTK 限速）
+  - `zram-swap`（压缩内存）
+  - 自动精简 AX3000T 无 USB 接口用不到的 ATA/SCSI/VFAT 存储驱动
 
-## Custom Build  
+## U-Boot 构建说明
 
-If you need to customize the firmware configuration, feel free to fork this repository and modify it according to your requirements. 
+在 **Actions → Build U-Boot → Run workflow** 触发，默认构建 V1 专用的多布局不死 U-Boot：
+- `mt7981_ax3000t-fip-fixed-parts-multi-layout.bin`（刷入命令：`mtd write /tmp/mt7981_ax3000t-fip-fixed-parts-multi-layout.bin FIP`）
+- 刷入本仓库产出的 `*-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin` 时，在 U-Boot 界面选择 **`immortalwrt-112m`** 布局。
 
-如果您需要自定义固件配置，请 Fork 项目并根据您的需求进行修改。
+## License
 
-## License  
-
-This project is licensed under the Apache 2.0 License. Please see the [LICENSE](LICENSE) file for details.
-
-该项目依据 Apache 2.0 许可证进行授权。有关详细信息，请参阅 [LICENSE](LICENSE) 文件。
-
+Apache 2.0 License. See [LICENSE](LICENSE).

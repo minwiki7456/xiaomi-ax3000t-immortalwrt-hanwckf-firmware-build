@@ -1,10 +1,13 @@
 name: Build U-Boot
 
 on:
-  # schedule:  
-  #   - cron: "0 2 15 * *"
-
   workflow_dispatch:
+    inputs:
+      build_an8855:
+        description: "是否同时编译 AN8855 新版 U-Boot (Also build AN8855 variant)"
+        required: false
+        default: false
+        type: boolean
 
 env:
   REPO_URL: https://github.com/hanwckf/bl-mt798x.git
@@ -13,109 +16,86 @@ env:
 
 jobs:
   build:
-    name: Build U-Boot
-    runs-on: ubuntu-latest
-
+    name: Build AX3000T Multi-Layout U-Boot
+    runs-on: ubuntu-22.04
     permissions:
       contents: write
       actions: write
 
-    strategy:
-      matrix:
-        board: [ax3000t, ax3000t_an8855] 
-
     steps:
-
-      # - name: Free disk space (Ubuntu)
-      #   uses: jlumbroso/free-disk-space@main
-      #   with:
-      #     # this might remove tools that are actually needed,
-      #     # if set to "true" but frees about 6 GB
-      #     tool-cache: false
-          
-      #     # all of these default to true, but feel free to set to
-      #     # "false" if necessary for your workflow
-      #     android: true
-      #     dotnet: true
-      #     haskell: true
-      #     large-packages: true
-      #     swap-storage: false
-
       - name: Checkout
-        uses: actions/checkout@main
+        uses: actions/checkout@v4
 
-      - name: Initialization environment
+      - name: Initialize build environment
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get update
           sudo -E apt-get -qq install gcc-aarch64-linux-gnu build-essential flex bison libssl-dev device-tree-compiler
-
           sudo -E apt-get -qq autoremove --purge
           sudo -E apt-get -qq clean
-
           sudo timedatectl set-timezone "$TZ"
-          
           sudo mkdir -p /srcdir
-          sudo chown $USER:$GROUPS /srcdir
+          sudo chown "$USER:$GROUPS" /srcdir
 
-      - name: Clone Source Repository
+      - name: Clone U-Boot source
         working-directory: /srcdir
         run: |
-           echo "Free space:"
-            df -hT $PWD
-            git clone $REPO_URL -b $REPO_BRANCH u-boot
-            ln -sf /srcdir/u-boot $GITHUB_WORKSPACE/u-boot      
+          git clone --depth 1 -b "$REPO_BRANCH" "$REPO_URL" u-boot
+          ln -sf /srcdir/u-boot "$GITHUB_WORKSPACE/u-boot"
+          echo "UBOOT_COMMIT=$(git -C /srcdir/u-boot rev-parse --short HEAD)" >> "$GITHUB_ENV"
 
       - name: Compile U-Boot
         id: compile
         run: |
           cd u-boot
-          SOC=mt7981 BOARD=${{ matrix.board }} MULTI_LAYOUT=1 FIXED_MTDPARTS=1 ./build.sh
-          
-          echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
-          echo "status=success" >> $GITHUB_OUTPUT
+          mkdir -p "$GITHUB_WORKSPACE/uboot-out"
 
-      - name: Upload bin directory
-        uses: actions/upload-artifact@main
-        if: steps.compile.outputs.status == 'success' && !cancelled()
+          # Always build AX3000T V1 (MT7531AE) multi-layout U-Boot
+          SOC=mt7981 BOARD=ax3000t MULTI_LAYOUT=1 FIXED_MTDPARTS=1 ./build.sh
+          cp -f output/* "$GITHUB_WORKSPACE/uboot-out/"
+
+          # Optionally build AN8855 variant
+          if [ "${{ inputs.build_an8855 }}" = "true" ]; then
+            rm -rf output/*
+            SOC=mt7981 BOARD=ax3000t_an8855 MULTI_LAYOUT=1 FIXED_MTDPARTS=1 ./build.sh
+            cp -f output/* "$GITHUB_WORKSPACE/uboot-out/"
+          fi
+
+          ls -lh "$GITHUB_WORKSPACE/uboot-out"
+          echo "FILE_DATE=$(date +'%Y%m%d-%H%M')" >> "$GITHUB_ENV"
+          echo "status=success" >> "$GITHUB_OUTPUT"
+
+      - name: Upload U-Boot artifact
+        uses: actions/upload-artifact@v4
+        if: steps.compile.outputs.status == 'success'
         with:
-          name: u-boot_bin_${{ matrix.board }}${{ env.FILE_DATE }}
-          path: u-boot/output
+          name: U-Boot_ax3000t_${{ env.FILE_DATE }}
+          path: uboot-out
+          retention-days: 30
 
-      - name: Generate release tag
+      - name: Generate release notes
         id: tag
-        if: steps.compile.outputs.status == 'success' && !cancelled()
+        if: steps.compile.outputs.status == 'success'
         run: |
-          echo "release_tag=U-Boot_$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-          touch release.txt
-          echo "U-Boot 🌝 xiaomi ax3000t" >> release.txt
-          echo "status=success" >> $GITHUB_OUTPUT
+          RELEASE_TAG="U-Boot_$(date +'%Y.%m.%d-%H%M')"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          cat << EOF > release.txt
+          ### 小米 AX3000T 多布局不死 U-Boot (hanwckf/bl-mt798x)
+          - **源码提交**: \`${{ env.UBOOT_COMMIT }}\`
+          - **构建参数**: \`MULTI_LAYOUT=1 FIXED_MTDPARTS=1\`
+          - **V1 版请刷入**: \`mt7981_ax3000t-fip-fixed-parts-multi-layout.bin\`
+          - **刷入命令**: \`mtd write /tmp/mt7981_ax3000t-fip-fixed-parts-multi-layout.bin FIP\`
+          EOF
+          echo "status=success" >> "$GITHUB_OUTPUT"
 
-      - name: Upload firmware to release
-        id: release
-        uses: softprops/action-gh-release@v3
-        if: steps.tag.outputs.status == 'success' && !cancelled()
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: steps.tag.outputs.status == 'success'
         with:
           tag_name: ${{ steps.tag.outputs.release_tag }}
+          name: ${{ steps.tag.outputs.release_tag }}
           body_path: release.txt
-          files: u-boot/output/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        
-      - name: Delete workflow runs
-        uses: Mattraks/delete-workflow-runs@v2
-        with:
-          token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          retain_days: 7
-          keep_minimum_runs: 3
-
-      - name: Remove old Releases
-        uses: dev-drprasad/delete-older-releases@v0.3.4
-        if: steps.release.outputs.status == 'success' && !cancelled()
-        with:
-          keep_latest: 3
-          delete_tags: true
+          files: uboot-out/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
