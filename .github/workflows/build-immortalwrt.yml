@@ -171,7 +171,7 @@ jobs:
           ### 小米 AX3000T V1 (联发科 MT7981) 闭源驱动固件
           - **源码仓库**: \`${{ env.REPO_URL }}\`
           - **分支 / Commit**: \`${{ env.REPO_BRANCH }}\` (\`${{ env.UPSTREAM_COMMIT }}\`)
-          - **默认后台地址**: \`http://192.168.6.1\`（用户名 \`root\`，默认密码为空）
+          - **默认后台地址**: \`http://192.168.6.1\`（用户名 \`root\`，默认密码 \`123456\`）
           - **DHCP 地址池**: 标准范围（\`.100 ~ .249\`）
           - **U-Boot 布局提示**:
             - 刷 \`*-xiaomi_mi-router-ax3000t-squashfs-sysupgrade.bin\` → U-Boot 选 **\`immortalwrt-112m\`**（推荐）
