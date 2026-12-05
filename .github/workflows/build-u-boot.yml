@@ -1,10 +1,18 @@
 name: Build U-Boot
 
 on:
+  schedule:
+    # 北京时间每月 1 日 09:05 自动检查上游变更（UTC 01:05）
+    - cron: "5 1 1 * *"
   workflow_dispatch:
     inputs:
       build_an8855:
         description: "是否同时编译 AN8855 新版 U-Boot (Also build AN8855 variant)"
+        required: false
+        default: false
+        type: boolean
+      force_build:
+        description: "忽略上游变更检查，强制重新编译 (Force rebuild)"
         required: false
         default: false
         type: boolean
@@ -23,10 +31,38 @@ jobs:
       actions: write
 
     steps:
+      - name: Check upstream U-Boot changes
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST_COMMIT=$(git ls-remote "$REPO_URL" "refs/heads/$REPO_BRANCH" | awk '{print substr($1,1,7)}')
+          echo "Upstream U-Boot ($REPO_BRANCH) latest commit: $LATEST_COMMIT"
+          echo "UBOOT_COMMIT=$LATEST_COMMIT" >> "$GITHUB_ENV"
+
+          if [ "${{ inputs.force_build }}" = "true" ]; then
+            echo "Force build enabled, proceeding..."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LAST_BODY=$(gh api "repos/${{ github.repository }}/releases?per_page=30" \
+            | jq -r '[.[] | select(.tag_name | startswith("U-Boot_"))] | .[0].body // ""')
+
+          if [ -n "$LATEST_COMMIT" ] && printf '%s' "$LAST_BODY" | grep -qF "\`${LATEST_COMMIT}\`"; then
+            echo "No upstream U-Boot changes (commit ${LATEST_COMMIT} already released). Skipping build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Upstream U-Boot change detected (or no previous release). Triggering build..."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/checkout@v4
 
       - name: Initialize build environment
+        if: steps.check.outputs.should_build == 'true'
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -39,14 +75,16 @@ jobs:
           sudo chown "$USER:$GROUPS" /srcdir
 
       - name: Clone U-Boot source
+        if: steps.check.outputs.should_build == 'true'
         working-directory: /srcdir
         run: |
           git clone --depth 1 -b "$REPO_BRANCH" "$REPO_URL" u-boot
           ln -sf /srcdir/u-boot "$GITHUB_WORKSPACE/u-boot"
-          echo "UBOOT_COMMIT=$(git -C /srcdir/u-boot rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "UBOOT_COMMIT=$(git -C /srcdir/u-boot rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
 
       - name: Compile U-Boot
         id: compile
+        if: steps.check.outputs.should_build == 'true'
         run: |
           cd u-boot
           mkdir -p "$GITHUB_WORKSPACE/uboot-out"
